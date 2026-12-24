@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const MP_API = 'https://api.mercadopago.com'
 
@@ -8,6 +8,8 @@ export type MpPayment = {
   external_reference: string | null
   transaction_amount: number
   currency_id: string
+  collector_id?: number | string | null
+  live_mode?: boolean
 }
 
 /** Amounts are compared in cents so 1500.1 and "1500.10" match. */
@@ -53,7 +55,9 @@ export function verifyMpSignature(opts: {
 
 /** Public site URL used for return URLs and the webhook. Mercado Pago cannot reach localhost. */
 export function siteUrl(fallbackOrigin: string): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || fallbackOrigin).replace(/\/+$/, '')
+  // In production Vercel tells us the public domain, so NEXT_PUBLIC_SITE_URL is only needed elsewhere.
+  const vercel = process.env.VERCEL_ENV === 'production' ? process.env.VERCEL_PROJECT_PRODUCTION_URL : undefined
+  return (process.env.NEXT_PUBLIC_SITE_URL || (vercel ? `https://${vercel}` : '') || fallbackOrigin).replace(/\/+$/, '')
 }
 
 export function isPublicUrl(url: string): boolean {
@@ -72,11 +76,14 @@ export function buildPreference(input: {
   currency: string
   gymName: string
   baseUrl: string
+  expiresAt: Date
 }) {
-  const { paymentId, title, amount, currency, gymName, baseUrl } = input
+  const { paymentId, title, amount, currency, gymName, baseUrl, expiresAt } = input
   const pref: Record<string, unknown> = {
     items: [{ id: paymentId, title: title.slice(0, 120), quantity: 1, unit_price: Number(amount.toFixed(2)), currency_id: currency }],
     external_reference: paymentId,
+    expires: true,
+    expiration_date_to: expiresAt.toISOString().replace('Z', '+00:00'),
     statement_descriptor: gymName.replace(/[^\w ]/g, '').slice(0, 22) || 'GYM',
     back_urls: {
       success: `${baseUrl}/app/alumno/pagos?mp=success`,
@@ -87,7 +94,79 @@ export function buildPreference(input: {
   // Only on a public HTTPS site: Mercado Pago rejects auto_return / notification_url pointing at localhost.
   if (isPublicUrl(baseUrl)) {
     pref.auto_return = 'approved'
-    pref.notification_url = `${baseUrl}/api/mercadopago/webhook`
+    pref.notification_url = `${baseUrl}/api/mercadopago/webhook?pago=${paymentId}&source_news=webhooks`
   }
   return pref
+}
+
+// ---------------------------------------------------------------------------
+// Linking each gym's own account (OAuth, authorization code + PKCE)
+// ---------------------------------------------------------------------------
+export type MpAppConfig = { clientId: string; clientSecret: string; testMode: boolean }
+
+/** The platform's Mercado Pago application. Null when it isn't configured: online payment is simply not offered. */
+export function mpAppConfig(): MpAppConfig | null {
+  const clientId = process.env.MP_CLIENT_ID
+  const clientSecret = process.env.MP_CLIENT_SECRET
+  if (!clientId || !clientSecret) return null
+  // Test mode unless it is switched off explicitly, so nobody charges real money by accident.
+  return { clientId, clientSecret, testMode: process.env.MP_TEST_MODE !== 'false' }
+}
+
+export const redirectUri = (baseUrl: string) => `${baseUrl}/api/mercadopago/callback`
+
+export function newOAuthAttempt() {
+  const state = randomBytes(24).toString('base64url')
+  const verifier = randomBytes(48).toString('base64url')
+  return { state, verifier }
+}
+
+export function authorizationUrl(input: { clientId: string; state: string; verifier: string; baseUrl: string }): string {
+  const url = new URL('https://auth.mercadopago.com/authorization')
+  url.search = new URLSearchParams({
+    client_id: input.clientId,
+    response_type: 'code',
+    platform_id: 'mp',
+    state: input.state,
+    redirect_uri: redirectUri(input.baseUrl),
+    code_challenge: createHash('sha256').update(input.verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  }).toString()
+  return url.toString()
+}
+
+const tokenKey = (secret: string) => Buffer.from(hkdfSync('sha256', secret, 'gym-system', 'mp-tokens-v1', 32))
+
+/** AES-256-GCM bound to the gym: a token copied to another gym's row can't be decrypted. */
+export function encryptToken(token: string, secret: string, gymId: string): string {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', tokenKey(secret), iv)
+  cipher.setAAD(Buffer.from(gymId))
+  const data = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()])
+  return [iv, cipher.getAuthTag(), data].map((b) => b.toString('base64url')).join('.')
+}
+
+/** Null when it can't be decrypted, for example because MP_CLIENT_SECRET was replaced. */
+export function decryptToken(value: string, secret: string, gymId: string): string | null {
+  try {
+    const [iv, tag, data] = value.split('.').map((p) => Buffer.from(p, 'base64url'))
+    const decipher = createDecipheriv('aes-256-gcm', tokenKey(secret), iv, { authTagLength: 16 })
+    decipher.setAAD(Buffer.from(gymId))
+    decipher.setAuthTag(tag)
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+/** The payment must have been collected by the account linked to the gym, and test payments never count for a real account. */
+export function collectedBy(mp: MpPayment, account: { mp_user_id: string; live_mode: boolean }): boolean {
+  if (String(mp.collector_id ?? '') !== account.mp_user_id) return false
+  return !(account.live_mode && mp.live_mode === false)
+}
+
+/** Test accounts only work while the system is in test mode. */
+export function canPayOnline(account: { connected?: boolean; live_mode?: boolean } | null): boolean {
+  const config = mpAppConfig()
+  return config !== null && account?.connected === true && (config.testMode || account.live_mode === true)
 }

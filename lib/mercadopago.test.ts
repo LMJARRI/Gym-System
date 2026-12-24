@@ -1,7 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { amountsMatch, buildPreference, isPublicUrl, isUuid, verifyMpSignature } from './mercadopago.ts'
+import {
+  amountsMatch,
+  authorizationUrl,
+  buildPreference,
+  collectedBy,
+  decryptToken,
+  encryptToken,
+  isPublicUrl,
+  isUuid,
+  newOAuthAttempt,
+  verifyMpSignature,
+} from './mercadopago.ts'
 
 const sign = (secret: string, manifest: string) => createHmac('sha256', secret).update(manifest).digest('hex')
 
@@ -39,18 +50,20 @@ test('isUuid and isPublicUrl', () => {
 })
 
 test('preference uses the database amount, our payment id and only adds webhook on public https', () => {
-  const base = { paymentId: 'p1', title: 'Plan Mensual', amount: 15000, currency: 'ARS', gymName: 'Gym & Co.' }
+  const base = { paymentId: 'p1', title: 'Plan Mensual', amount: 15000, currency: 'ARS', gymName: 'Gym & Co.', expiresAt: new Date('2026-12-25T12:00:00Z') }
   const prod = buildPreference({ ...base, baseUrl: 'https://gym.example.com' }) as {
     external_reference: string
     items: Array<{ unit_price: number; currency_id: string }>
     notification_url: string
     auto_return: string
     statement_descriptor: string
+    expiration_date_to: string
   }
   assert.equal(prod.external_reference, 'p1')
   assert.equal(prod.items[0].unit_price, 15000)
   assert.equal(prod.items[0].currency_id, 'ARS')
-  assert.equal(prod.notification_url, 'https://gym.example.com/api/mercadopago/webhook')
+  assert.equal(prod.notification_url, 'https://gym.example.com/api/mercadopago/webhook?pago=p1&source_news=webhooks')
+  assert.equal(prod.expiration_date_to, '2026-12-25T12:00:00.000+00:00')
   assert.equal(prod.auto_return, 'approved')
   assert.equal(prod.statement_descriptor, 'Gym  Co')
   const dev = buildPreference({ ...base, baseUrl: 'http://localhost:3000' }) as {
@@ -59,4 +72,32 @@ test('preference uses the database amount, our payment id and only adds webhook 
   }
   assert.equal(dev.notification_url, undefined)
   assert.equal(dev.auto_return, undefined)
+})
+
+test('tokens are encrypted per gym and with the app secret', () => {
+  const enc = encryptToken('APP_USR-123', 'secret', 'gym-1')
+  assert.equal(enc.includes('APP_USR'), false)
+  assert.equal(decryptToken(enc, 'secret', 'gym-1'), 'APP_USR-123')
+  assert.equal(decryptToken(enc, 'secret', 'gym-2'), null)
+  assert.equal(decryptToken(enc, 'otro', 'gym-1'), null)
+  assert.equal(decryptToken('basura', 'secret', 'gym-1'), null)
+})
+
+test('authorization url carries state and challenge but never the verifier', () => {
+  const { state, verifier } = newOAuthAttempt()
+  assert.ok(verifier.length >= 43 && verifier.length <= 128)
+  const url = new URL(authorizationUrl({ clientId: '1', state, verifier, baseUrl: 'https://gym.example.com' }))
+  assert.equal(url.searchParams.get('state'), state)
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://gym.example.com/api/mercadopago/callback')
+  assert.equal(url.searchParams.get('code_challenge')?.length, 43)
+  assert.equal(url.toString().includes(verifier), false)
+})
+
+test('a payment only counts for the account that collected it', () => {
+  const mp = { id: 1, status: 'approved', external_reference: 'x', transaction_amount: 1, currency_id: 'ARS', collector_id: 111, live_mode: true }
+  assert.equal(collectedBy(mp, { mp_user_id: '111', live_mode: true }), true)
+  assert.equal(collectedBy(mp, { mp_user_id: '222', live_mode: true }), false)
+  assert.equal(collectedBy({ ...mp, collector_id: undefined }, { mp_user_id: '111', live_mode: true }), false)
+  assert.equal(collectedBy({ ...mp, live_mode: false }, { mp_user_id: '111', live_mode: true }), false)
+  assert.equal(collectedBy({ ...mp, live_mode: false }, { mp_user_id: '111', live_mode: false }), true)
 })
