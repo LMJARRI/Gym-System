@@ -12,6 +12,7 @@ import { TimezoneSelect } from '@/components/timezone-select'
 const ERRORS: Record<string, string> = {
   invalid_code: 'Ese código no corresponde a ningún gimnasio.',
   already_in_gym: 'Tu cuenta ya pertenece a un gimnasio.',
+  self_service_disabled: 'Por ahora los gimnasios los da de alta el administrador del sistema. Contactalo para crear el tuyo.',
   invalid_timezone: 'Elegí una zona horaria válida.',
   'Could not find the function public.create_gym': 'La base de datos no está inicializada. Ejecutá las migraciones de Supabase.',
   'Could not find the function public.join_gym': 'La base de datos no está inicializada. Ejecutá las migraciones de Supabase.',
@@ -22,7 +23,7 @@ function rpcError(message: string) {
   return Object.entries(ERRORS).find(([key]) => message.includes(key))?.[1] ?? 'Ocurrió un error. Intentá de nuevo.'
 }
 
-export function OnboardingForms() {
+export function OnboardingForms({ canCreate }: { canCreate: boolean }) {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -49,10 +50,14 @@ export function OnboardingForms() {
 
   return (
     <Tabs defaultValue="join" className="flex flex-col gap-5">
-      <TabsList className="w-full">
-        <TabsTrigger value="join">Tengo un código</TabsTrigger>
-        <TabsTrigger value="create">Crear gimnasio</TabsTrigger>
-      </TabsList>
+      {canCreate ? (
+        <TabsList className="w-full">
+          <TabsTrigger value="join">Tengo un código</TabsTrigger>
+          <TabsTrigger value="create">Crear gimnasio</TabsTrigger>
+        </TabsList>
+      ) : (
+        <p className="text-sm text-muted-foreground">¿Sos dueño de un gimnasio? Contactá al administrador del sistema para darlo de alta.</p>
+      )}
 
       <TabsContent value="join">
         <form

@@ -24,6 +24,22 @@ Cada alumno tiene una credencial digital con un código QR que se renueva cada p
 - **Configuración del gimnasio**: zona horaria, duración del QR (de 10 a 300 segundos), si se permite el ingreso con pago pendiente y los días de gracia.
 - **Código de invitación** para que los alumnos se sumen al gimnasio.
 
+### Administrador de la plataforma (`/plataforma`)
+Es quien maneja el sistema completo, no un gimnasio. Se activa por cuenta y es independiente del rol dentro de un gimnasio.
+- **Todos los gimnasios** en una lista, con dueño, estado, alumnos, ingresos del mes, abono y último ingreso, más búsqueda y filtros.
+- **Crear gimnasios a mano** e invitar a su dueño con un enlace de un solo uso.
+- **Abono al sistema**: plan, precio, pago hasta y notas privadas. Se carga a mano: no cobra ni suspende solo.
+- **Suspender y reactivar**: bloquea a todos los miembros del gimnasio en la base de datos, sin borrar nada.
+- **Alta libre**: se puede apagar para que solo el administrador cree gimnasios.
+- Ve totales y dueños, no los datos personales de los alumnos.
+
+Para activarlo, creá tu cuenta en `/auth/sign-up` y ejecutá:
+
+```bash
+pnpm db:migrate
+pnpm platform:admin add tu@email.com     # también: list, remove
+```
+
 ### Módulos de gestión (implementados en las migraciones y pantallas del dueño, profesor y alumno)
 - **Planes y membresías** con renovación (desde el vencimiento o desde hoy), historial de períodos y saldo pendiente.
 - **Pagos**: el alumno sube el comprobante a un almacenamiento privado (solo enlaces firmados de 2 minutos); el dueño aprueba o rechaza, y puede anular un pago aprobado sin borrarlo. Un pago se aplica una sola vez.
@@ -153,6 +169,7 @@ pnpm test        # pruebas unitarias (Node, sin base de datos): CSV, reportes y 
 pnpm typecheck   # tsc --noEmit
 pnpm lint
 pnpm db:migrate  # aplica supabase/migrations al proyecto de Supabase
+pnpm test:db     # permisos del panel y suspensión, en un Postgres local descartable (necesita bash y psql)
 pnpm test:e2e    # asistencia end-to-end contra el proyecto real de Supabase
 ```
 
@@ -199,6 +216,8 @@ Configuración → Miembros → desactivar la cuenta (`account_status = inactive
 ---
 
 ## Limitaciones conocidas
+- **Mercado Pago usa una sola cuenta para todo el sistema** (`MP_ACCESS_TOKEN`): con más de un gimnasio, los pagos online de todos van a esa cuenta.
+- El registro no verifica que el email sea de quien crea la cuenta.
 - No se envían emails de invitación ni de avisos: las notificaciones son solo dentro de la app.
 - El limitador de registros (`/api/auth/sign-up`) es por instancia y en memoria: sirve como freno básico, no como protección fuerte.
 - La PWA es instalable (manifest e íconos) pero no tiene service worker: no funciona sin conexión.
