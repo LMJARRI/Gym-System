@@ -66,10 +66,12 @@ pnpm platform:admin add tu@email.com     # también: list, remove
 | `teacher` | Escanear QR y ver la asistencia solo de sus alumnos asignados.        |
 | `student` | Ver su credencial, generar su QR y consultar su propia asistencia.    |
 
-### ¿Cómo me convierto en administrador?
+El **administrador de la plataforma** no es un rol del gimnasio: se guarda aparte (`platform_admins`) y se activa con `pnpm platform:admin add`.
+
+### ¿Cómo me convierto en dueño de un gimnasio?
 1. Creá una cuenta en `/auth/sign-up`. La cuenta queda activa al instante, sin verificación por email.
-2. En la pantalla de bienvenida elegí **"Crear un gimnasio"**. Quien crea el gimnasio queda automáticamente como **dueño (`owner`)**.
-3. Desde **Gestión** copiá el código de invitación y compartilo. Quien se una con ese código entra como alumno, y desde ahí podés cambiarle el rol.
+2. En la pantalla de bienvenida elegí **"Crear gimnasio"** (si el alta libre está apagada, te invita el administrador de la plataforma). Quien crea el gimnasio queda automáticamente como **dueño (`owner`)**.
+3. Desde **Configuración** copiá el código de invitación y compartilo. Quien se una con ese código entra como alumno, y desde ahí podés cambiarle el rol.
 
 ---
 
@@ -99,9 +101,12 @@ app/
     auth/sign-up/route.ts  Crea cuentas del lado del servidor
     members/invite/        Invitaciones (solo dueño)
     export/[kind]/         Exportación CSV (solo dueño)
+    platform/owners/       Invitar dueños (solo administrador de la plataforma)
     cron/notices/          Avisos de vencimiento (Vercel Cron)
   auth/                    Login, registro y callback de Supabase
   onboarding/              Crear un gimnasio o unirse con un código
+  plataforma/              Panel del administrador de la plataforma
+  gimnasio-suspendido/     Aviso a los miembros de un gimnasio suspendido
   app/
     alumno/                Panel del alumno y su historial
     acceso/                Escáner de control de acceso
@@ -111,7 +116,8 @@ components/                Componentes de UI agrupados por área
 hooks/                     Suscripción en tiempo real a los ingresos propios
 lib/                       Clientes de Supabase, sesión, tipos y formato
 supabase/migrations/       Esquema SQL, políticas RLS y funciones
-scripts/                   Migraciones y pruebas end-to-end
+supabase/tests/            Pruebas de permisos en un Postgres local
+scripts/                   Migraciones, administradores de la plataforma y pruebas
 ```
 
 ### Base de datos
@@ -125,6 +131,9 @@ scripts/                   Migraciones y pruebas end-to-end
 | `qr_tokens`        | Tokens QR emitidos (solo el hash), con vencimiento y uso.    |
 | `access_events`    | Cada intento de ingreso, autorizado o rechazado, con motivo. |
 | `attendance_days`  | Una fila por alumno y por día con primer y último ingreso.   |
+| `platform_admins`  | Cuentas con acceso al panel de la plataforma.                |
+| `platform_gym_details` | Abono, notas y motivo de suspensión de cada gimnasio.    |
+| `platform_settings` | Ajustes generales, como el alta libre de gimnasios.         |
 
 ---
 
