@@ -32,7 +32,7 @@ export default async function ChoosePlanPage() {
 
   return (
     <div className="flex max-w-4xl flex-col gap-8">
-      <PageHeader title="Elegir plan" description="Elegí una de las membresías del gimnasio. Después pagás con Mercado Pago o por transferencia." />
+      <PageHeader title="Elegir plan" description="Elegí una de las membresías del gimnasio. Después transferís el importe y subís el comprobante." />
 
       {membership ? (
         <section aria-label="Tu membresía actual" className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4">

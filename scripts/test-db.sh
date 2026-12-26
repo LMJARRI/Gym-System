@@ -11,5 +11,5 @@ export PGOPTIONS='--client-min-messages=warning'
 run -f supabase/tests/supabase-stub.sql
 for f in supabase/migrations/*.sql; do run -1 -f "$f"; done
 for f in supabase/migrations/000[67]*.sql; do run -1 -f "$f"; done # must be safe to run twice
-PGOPTIONS='' run -At -f supabase/tests/platform.sql -f supabase/tests/mercadopago.sql 2>&1 | grep -v '^$' | sed 's/^psql:[^ ]* NOTICE:  //'
+PGOPTIONS='' run -At -f supabase/tests/platform.sql -f supabase/tests/mercadopago.sql -f supabase/tests/transfer.sql 2>&1 | grep -v '^$' | sed 's/^psql:[^ ]* NOTICE:  //'
 echo "Base de datos: todo ok"

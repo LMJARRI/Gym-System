@@ -29,7 +29,7 @@ export default async function ManagementPage({ searchParams }: { searchParams: P
         }
       />
       <MembersManager gymId={gym.id} ownerId={profile.id} timeZone={gym.timezone} />
-      <MercadoPagoLink account={mpAccount} configured={app !== null} testMode={app?.testMode ?? true} result={mp} timeZone={gym.timezone} />
+      {app ? <MercadoPagoLink account={mpAccount} configured testMode={app.testMode} result={mp} timeZone={gym.timezone} /> : null}
       <GymSettingsForm gym={gym} />
     </div>
   )

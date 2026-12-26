@@ -8,6 +8,7 @@ import {
   collectedBy,
   decryptToken,
   encryptToken,
+  canPayOnline,
   isPublicUrl,
   isUuid,
   newOAuthAttempt,
@@ -100,4 +101,14 @@ test('a payment only counts for the account that collected it', () => {
   assert.equal(collectedBy({ ...mp, collector_id: undefined }, { mp_user_id: '111', live_mode: true }), false)
   assert.equal(collectedBy({ ...mp, live_mode: false }, { mp_user_id: '111', live_mode: true }), false)
   assert.equal(collectedBy({ ...mp, live_mode: false }, { mp_user_id: '111', live_mode: false }), true)
+})
+
+test('online payment stays off unless it is enabled explicitly', () => {
+  const account = { connected: true, live_mode: true }
+  Object.assign(process.env, { MP_CLIENT_ID: '1', MP_CLIENT_SECRET: 's' })
+  delete process.env.MP_ENABLED
+  assert.equal(canPayOnline(account), false)
+  process.env.MP_ENABLED = 'true'
+  assert.equal(canPayOnline(account), true)
+  assert.equal(canPayOnline({ connected: false }), false)
 })

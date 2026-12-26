@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireMember } from '@/lib/session'
 import { formatMoney, MEMBERSHIP_COLUMNS, PAYMENT_COLUMNS, PAYMENT_METHOD_LABEL, type Membership, type Payment } from '@/lib/domain'
-import { formatDateTime, formatLocalDate } from '@/lib/format'
+import { formatDateTime, formatLocalDate, todayIn } from '@/lib/format'
 import { canPayOnline } from '@/lib/mercadopago'
 import { PageHeader, SectionTitle } from '@/components/page-header'
 import { PaymentStatusBadge } from '@/components/payment-status-badge'
@@ -24,11 +24,12 @@ export default async function MyPaymentsPage({ searchParams }: { searchParams: P
   const membership = m as Membership | null
   const balance = Number(membership?.balance_due ?? 0)
   const mpEnabled = canPayOnline(mpAccount as { connected?: boolean; live_mode?: boolean } | null)
-  const waitingForMp = (mp === 'success' || mp === 'pending') && balance > 0
+  const reviewing = ((payments ?? []) as Payment[]).some((p) => p.status === 'pending')
+  const waitingForMp = mpEnabled && (mp === 'success' || mp === 'pending') && balance > 0
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
-      <PageHeader title="Mis pagos" description={`${mpEnabled ? 'Pagá con Mercado Pago (se acredita solo) o informá' : 'Informá'} una transferencia subiendo el comprobante: el gimnasio la revisa y, al aprobarla, se acredita en tu membresía.`} />
+      <PageHeader title="Mis pagos" description={`${mpEnabled ? 'Pagá con Mercado Pago (se acredita solo) o hacé' : 'Hacé'} una transferencia y subí el comprobante. Cuando el gimnasio confirma que recibió el pago, se acredita en tu membresía.`} />
 
       <section aria-labelledby="balance-title" className="grid gap-3 md:grid-cols-2">
         <div className="flex flex-col gap-1 rounded-2xl border bg-card p-5">
@@ -54,7 +55,7 @@ export default async function MyPaymentsPage({ searchParams }: { searchParams: P
           Estamos esperando la confirmación de Mercado Pago. Se actualiza sola en unos segundos.
         </p>
       ) : null}
-      {mp === 'failure' ? (
+      {mpEnabled && mp === 'failure' ? (
         <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
           El pago no se completó. Podés intentarlo de nuevo.
         </p>
@@ -79,7 +80,12 @@ export default async function MyPaymentsPage({ searchParams }: { searchParams: P
 
       <section aria-labelledby="submit-title" className="flex flex-col gap-3">
         <SectionTitle id="submit-title">Informar una transferencia</SectionTitle>
-        <SubmitReceiptForm gymId={gym.id} userId={profile.id} currency={gym.currency} suggested={balance > 0 ? balance : undefined} disabled={!membership} />
+        {reviewing ? (
+          <p role="status" className="rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm">
+            Ya enviaste un comprobante y el gimnasio lo está revisando. Te avisamos cuando lo confirme: no hace falta que lo mandes de nuevo.
+          </p>
+        ) : null}
+        <SubmitReceiptForm gymId={gym.id} userId={profile.id} currency={gym.currency} suggested={balance > 0 ? balance : undefined} disabled={!membership} today={todayIn(gym.timezone)} />
       </section>
 
       <section aria-labelledby="history-title" className="flex flex-col gap-3">
