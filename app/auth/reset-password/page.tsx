@@ -5,7 +5,6 @@ import { AuthShell } from '@/components/auth-shell'
 import { ResetPasswordForm } from '@/components/auth/reset-password-form'
 
 export const metadata: Metadata = { title: 'Nueva contraseña' }
-export const instant = false
 
 export default async function ResetPasswordPage() {
   const supabase = await createClient()

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { inviteToGym } from '@/lib/invitations'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -19,10 +20,12 @@ export async function POST(request: NextRequest) {
 
   const { data: me } = await supabase
     .from('profiles')
-    .select('gym_id, role, account_status')
+    .select('gym_id')
     .eq('id', user.id)
-    .maybeSingle<{ gym_id: string | null; role: string; account_status: string }>()
-  if (!me?.gym_id || me.role !== 'owner' || me.account_status !== 'active') {
+    .maybeSingle<{ gym_id: string | null }>()
+  // is_gym_owner is false for inactive accounts and suspended gyms.
+  const { data: isOwner } = me?.gym_id ? await supabase.rpc('is_gym_owner', { p_gym: me.gym_id }) : { data: false }
+  if (!me?.gym_id || !isOwner) {
     return NextResponse.json({ error: 'No tenés permiso para invitar personas' }, { status: 403, headers: NO_STORE })
   }
 
@@ -37,30 +40,15 @@ export async function POST(request: NextRequest) {
   if (fullName.length < 2) return NextResponse.json({ error: 'Ingresá el nombre' }, { status: 400, headers: NO_STORE })
   if (!role) return NextResponse.json({ error: 'Rol inválido' }, { status: 400, headers: NO_STORE })
 
-  const admin = createAdminClient()
-  const origin = request.nextUrl.origin
-
-  const { data: link, error: linkError } = await admin.auth.admin.generateLink({
-    type: 'invite',
-    email,
-    options: { data: { full_name: fullName } },
-  })
-  if (linkError || !link?.user || !link.properties?.hashed_token) {
-    if (linkError?.code === 'email_exists' || linkError?.code === 'user_already_exists') {
+  const result = await inviteToGym(createAdminClient(), { email, fullName, gymId: me.gym_id, role, origin: request.nextUrl.origin })
+  switch (result.kind) {
+    case 'invited':
+      return NextResponse.json({ ok: true, link: result.link }, { headers: NO_STORE })
+    case 'already_member':
+      return NextResponse.json({ error: 'Esa persona ya es parte del gimnasio.' }, { status: 409, headers: NO_STORE })
+    case 'has_account':
       return NextResponse.json({ error: 'Ese email ya tiene una cuenta. Pedile que se una con el código del gimnasio.' }, { status: 409, headers: NO_STORE })
-    }
-    console.error('[invite] generateLink failed:', linkError?.code, linkError?.message)
-    return NextResponse.json({ error: 'No se pudo crear la invitación' }, { status: 500, headers: NO_STORE })
+    case 'failed':
+      return NextResponse.json({ error: result.error }, { status: 500, headers: NO_STORE })
   }
-
-  const { error: attachError } = await admin.rpc('admin_attach_member', { p_user: link.user.id, p_gym: me.gym_id, p_role: role })
-  if (attachError) {
-    // Don't leave an orphan account behind if it could not be attached to the gym.
-    await admin.auth.admin.deleteUser(link.user.id)
-    console.error('[invite] admin_attach_member failed:', attachError.code, attachError.message)
-    return NextResponse.json({ error: 'No se pudo asociar la cuenta al gimnasio' }, { status: 500, headers: NO_STORE })
-  }
-
-  const params = new URLSearchParams({ token_hash: link.properties.hashed_token, type: 'invite', next: '/auth/reset-password' })
-  return NextResponse.json({ ok: true, link: `${origin}/auth/confirm?${params}` }, { headers: NO_STORE })
 }

@@ -24,6 +24,22 @@ Cada alumno tiene una credencial digital con un código QR que se renueva cada p
 - **Configuración del gimnasio**: zona horaria, duración del QR (de 10 a 300 segundos), si se permite el ingreso con pago pendiente y los días de gracia.
 - **Código de invitación** para que los alumnos se sumen al gimnasio.
 
+### Administrador de la plataforma (`/plataforma`)
+Es quien maneja el sistema completo, no un gimnasio. Se activa por cuenta y es independiente del rol dentro de un gimnasio.
+- **Todos los gimnasios** en una lista, con dueño, estado, alumnos, ingresos del mes, abono y último ingreso, más búsqueda y filtros.
+- **Crear gimnasios a mano** e invitar a su dueño con un enlace de un solo uso.
+- **Abono al sistema**: plan, precio, pago hasta y notas privadas. Se carga a mano: no cobra ni suspende solo.
+- **Suspender y reactivar**: bloquea a todos los miembros del gimnasio en la base de datos, sin borrar nada.
+- **Alta libre**: se puede apagar para que solo el administrador cree gimnasios.
+- Ve totales y dueños, no los datos personales de los alumnos.
+
+Para activarlo, creá tu cuenta en `/auth/sign-up` y ejecutá:
+
+```bash
+pnpm db:migrate
+pnpm platform:admin add tu@email.com     # también: list, remove
+```
+
 ### Módulos de gestión (implementados en las migraciones y pantallas del dueño, profesor y alumno)
 - **Planes y membresías** con renovación (desde el vencimiento o desde hoy), historial de períodos y saldo pendiente.
 - **Pagos**: el alumno sube el comprobante a un almacenamiento privado (solo enlaces firmados de 2 minutos); el dueño aprueba o rechaza, y puede anular un pago aprobado sin borrarlo. Un pago se aplica una sola vez.
@@ -31,7 +47,7 @@ Cada alumno tiene una credencial digital con un código QR que se renueva cada p
 - **Notificaciones** dentro de la app, idempotentes (`dedupe_key`).
 - **Auditoría** de cambios en las tablas principales.
 - **Elegir plan (alumno)**: en `/app/alumno/planes` el alumno ve los planes activos del dueño y elige uno. Queda como *pendiente de pago* por el precio del plan. No puede reemplazar una membresía vigente, ni borrar un saldo o un pago parcial, ni cambiar de plan con un comprobante en revisión (lo valida la base de datos en `student_select_plan`). La membresía empieza a contar desde el día en que se paga por completo.
-- **Pago con Mercado Pago** (Checkout Pro, por API): el monto sale de la base de datos, nunca del navegador. La membresía se acredita **solo cuando el webhook confirma** el pago: el servidor consulta el pago a Mercado Pago con el Access Token, verifica referencia, monto y moneda, y lo aplica de forma atómica e idempotente. Los reembolsos y contracargos anulan el pago y devuelven el saldo. Si llega un pago que ya no corresponde (plan cambiado o pago duplicado), se avisa al dueño en vez de acreditarlo.
+- **Pago con Mercado Pago** (Checkout Pro, por API): cada gimnasio vincula su propia cuenta en Configuración y **el dinero le llega directo**. El monto sale de la base de datos, nunca del navegador. La membresía se acredita **solo cuando el webhook confirma** el pago: el servidor consulta el pago a Mercado Pago con el token de ese gimnasio, verifica cuenta que cobró, referencia, monto y moneda, y lo aplica de forma atómica e idempotente. Los reembolsos y contracargos anulan el pago y devuelven el saldo. Si llega un pago que ya no corresponde (plan cambiado o pago duplicado), se avisa al dueño en vez de acreditarlo.
 - **Pago por transferencia**: el alumno sube el comprobante y el dueño lo aprueba o rechaza; recién ahí se acredita.
 - **Roles**: el dueño busca por nombre, email o número de socio y cambia el rol (alumno, profesor, personal o dueño) con confirmación. No puede cambiar su propio rol.
 - **Reportes** (`/app/reportes`, solo dueño): ingresos confirmados por medio, pagos por estado, asistencia por día, alumnos con más asistencias, altas. Exportación a CSV (`pagos`, `asistencias`, `alumnos`) y vista imprimible.
@@ -50,10 +66,12 @@ Cada alumno tiene una credencial digital con un código QR que se renueva cada p
 | `teacher` | Escanear QR y ver la asistencia solo de sus alumnos asignados.        |
 | `student` | Ver su credencial, generar su QR y consultar su propia asistencia.    |
 
-### ¿Cómo me convierto en administrador?
+El **administrador de la plataforma** no es un rol del gimnasio: se guarda aparte (`platform_admins`) y se activa con `pnpm platform:admin add`.
+
+### ¿Cómo me convierto en dueño de un gimnasio?
 1. Creá una cuenta en `/auth/sign-up`. La cuenta queda activa al instante, sin verificación por email.
-2. En la pantalla de bienvenida elegí **"Crear un gimnasio"**. Quien crea el gimnasio queda automáticamente como **dueño (`owner`)**.
-3. Desde **Gestión** copiá el código de invitación y compartilo. Quien se una con ese código entra como alumno, y desde ahí podés cambiarle el rol.
+2. En la pantalla de bienvenida elegí **"Crear gimnasio"** (si el alta libre está apagada, te invita el administrador de la plataforma). Quien crea el gimnasio queda automáticamente como **dueño (`owner`)**.
+3. Desde **Configuración** copiá el código de invitación y compartilo. Quien se una con ese código entra como alumno, y desde ahí podés cambiarle el rol.
 
 ---
 
@@ -83,9 +101,13 @@ app/
     auth/sign-up/route.ts  Crea cuentas del lado del servidor
     members/invite/        Invitaciones (solo dueño)
     export/[kind]/         Exportación CSV (solo dueño)
+    mercadopago/           Vincular cuentas, cobrar y recibir avisos de pago
+    platform/owners/       Invitar dueños (solo administrador de la plataforma)
     cron/notices/          Avisos de vencimiento (Vercel Cron)
   auth/                    Login, registro y callback de Supabase
   onboarding/              Crear un gimnasio o unirse con un código
+  plataforma/              Panel del administrador de la plataforma
+  gimnasio-suspendido/     Aviso a los miembros de un gimnasio suspendido
   app/
     alumno/                Panel del alumno y su historial
     acceso/                Escáner de control de acceso
@@ -95,7 +117,8 @@ components/                Componentes de UI agrupados por área
 hooks/                     Suscripción en tiempo real a los ingresos propios
 lib/                       Clientes de Supabase, sesión, tipos y formato
 supabase/migrations/       Esquema SQL, políticas RLS y funciones
-scripts/                   Migraciones y pruebas end-to-end
+supabase/tests/            Pruebas de permisos en un Postgres local
+scripts/                   Migraciones, administradores de la plataforma y pruebas
 ```
 
 ### Base de datos
@@ -109,6 +132,10 @@ scripts/                   Migraciones y pruebas end-to-end
 | `qr_tokens`        | Tokens QR emitidos (solo el hash), con vencimiento y uso.    |
 | `access_events`    | Cada intento de ingreso, autorizado o rechazado, con motivo. |
 | `attendance_days`  | Una fila por alumno y por día con primer y último ingreso.   |
+| `gym_mp_accounts`  | Cuenta de Mercado Pago de cada gimnasio (tokens cifrados).   |
+| `platform_admins`  | Cuentas con acceso al panel de la plataforma.                |
+| `platform_gym_details` | Abono, notas y motivo de suspensión de cada gimnasio.    |
+| `platform_settings` | Ajustes generales, como el alta libre de gimnasios.         |
 
 ---
 
@@ -127,8 +154,10 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=      # solo en el servidor; se usa para crear cuentas
 POSTGRES_URL_NON_POOLING=       # para correr las migraciones y las pruebas
 CRON_SECRET=                    # secreto del cron de avisos (cadena larga y aleatoria)
-MP_ACCESS_TOKEN=                # Mercado Pago (opcional), solo servidor
+MP_CLIENT_ID=                   # aplicación de Mercado Pago de la plataforma (opcional)
+MP_CLIENT_SECRET=               # solo servidor
 MP_WEBHOOK_SECRET=              # firma de webhooks de Mercado Pago (recomendada)
+MP_TEST_MODE=true               # solo "false" habilita cobros reales
 NEXT_PUBLIC_SITE_URL=           # URL pública, p. ej. https://tu-gimnasio.vercel.app
 ```
 
@@ -153,6 +182,7 @@ pnpm test        # pruebas unitarias (Node, sin base de datos): CSV, reportes y 
 pnpm typecheck   # tsc --noEmit
 pnpm lint
 pnpm db:migrate  # aplica supabase/migrations al proyecto de Supabase
+pnpm test:db     # permisos del panel y suspensión, en un Postgres local descartable (necesita bash y psql)
 pnpm test:e2e    # asistencia end-to-end contra el proyecto real de Supabase
 ```
 
@@ -164,13 +194,23 @@ La suite e2e (`scripts/test-attendance.mjs`) crea usuarios temporales, prueba QR
 
 ## Mercado Pago
 
-1. Creá una aplicación en *Mercado Pago Developers* → Tus integraciones, con Checkout Pro.
-2. Copiá el **Access Token** a `MP_ACCESS_TOKEN` (usá el de prueba para probar y el de producción para cobrar de verdad).
-3. En Webhooks configurá la URL `https://TU-DOMINIO/api/mercadopago/webhook` con el evento **Pagos** y copiá la clave secreta a `MP_WEBHOOK_SECRET`.
-4. Definí `NEXT_PUBLIC_SITE_URL` con la URL pública. Mercado Pago no puede avisar a `localhost`: en local el pago se completa pero la membresía no se acredita sola.
-5. La moneda del gimnasio (Configuración) debe coincidir con la de la cuenta de Mercado Pago (por ejemplo `ARS`).
+La plataforma tiene **una aplicación** de Mercado Pago y cada gimnasio la autoriza (OAuth) para cobrar en **su propia cuenta**. Los tokens se guardan cifrados, solo los lee el servidor y se renuevan solos con el cron diario.
 
-Qué sigue sin estar verificado: el flujo completo contra Mercado Pago (preferencia, pago de prueba, webhook real) **no se ejecutó**; solo están probadas las funciones auxiliares (firma, monto, armado de la preferencia).
+### Configurar la aplicación (una vez, quien administra la plataforma)
+1. En *Mercado Pago Developers* → Tus integraciones, creá una aplicación con Checkout Pro.
+2. En los datos de la aplicación cargá la **URL de redireccionamiento** `https://TU-DOMINIO/api/mercadopago/callback` y activá el **flujo con PKCE**.
+3. En Webhooks configurá `https://TU-DOMINIO/api/mercadopago/webhook` con el evento **Pagos**.
+4. Cargá `MP_CLIENT_ID`, `MP_CLIENT_SECRET` y `MP_WEBHOOK_SECRET` en las variables del servidor.
+
+### Vincular un gimnasio (cada dueño)
+Configuración → Mercado Pago → **Vincular Mercado Pago**. La moneda del gimnasio debe coincidir con la de su cuenta.
+
+### Pasar de prueba a producción
+Mientras `MP_TEST_MODE` no sea `false`, se piden credenciales de prueba y no se cobra dinero real. Al ponerlo en `false`, las cuentas vinculadas en prueba dejan de funcionar y cada dueño tiene que volver a vincular la suya.
+
+Mercado Pago no puede avisar a `localhost`: para probar en local hace falta un túnel HTTPS en `NEXT_PUBLIC_SITE_URL`.
+
+Qué sigue sin estar verificado: el circuito contra Mercado Pago real (vincular, pagar, webhook). Está probado con un Mercado Pago simulado.
 
 ---
 
@@ -184,7 +224,7 @@ Qué sigue sin estar verificado: el flujo completo contra Mercado Pago (preferen
 6. Para Mercado Pago en local, usá una URL HTTPS pública mediante un túnel y colocala en `NEXT_PUBLIC_SITE_URL`; Mercado Pago no puede llamar a `localhost`.
 7. Activá copias de seguridad en Supabase (plan Pro: backups diarios y PITR).
 
-El archivo `vercel.json` es opcional y solo configura el cron si más adelante se usa Vercel. La aplicación, las APIs y Supabase no dependen de Vercel.
+El archivo `vercel.json` es opcional: configura el cron y, en los despliegues de **producción**, aplica las migraciones pendientes antes de compilar. La aplicación, las APIs y Supabase no dependen de Vercel.
 
 ### Revocar el acceso de una persona
 Configuración → Miembros → desactivar la cuenta (`account_status = inactive`). Las pantallas la redirigen a "cuenta inactiva" y no puede registrar ni consultar nada. Para eliminar la sesión por completo, borrá o bloqueá el usuario desde Supabase → Authentication.
@@ -199,6 +239,9 @@ Configuración → Miembros → desactivar la cuenta (`account_status = inactive
 ---
 
 ## Limitaciones conocidas
+- Los pagos con Mercado Pago son uno por período: no hay débito automático.
+- Si un gimnasio cambia o desvincula su cuenta, los pagos en curso y los reembolsos de la anterior se registran a mano.
+- El registro no verifica que el email sea de quien crea la cuenta.
 - No se envían emails de invitación ni de avisos: las notificaciones son solo dentro de la app.
 - El limitador de registros (`/api/auth/sign-up`) es por instancia y en memoria: sirve como freno básico, no como protección fuerte.
 - La PWA es instalable (manifest e íconos) pero no tiene service worker: no funciona sin conexión.

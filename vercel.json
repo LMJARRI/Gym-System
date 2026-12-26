@@ -1,3 +1,4 @@
 {
+  "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then node scripts/migrate.mjs || exit 1; fi; pnpm build",
   "crons": [{ "path": "/api/cron/notices", "schedule": "0 9 * * *" }]
 }

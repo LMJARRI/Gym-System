@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { requireMember } from '@/lib/session'
 import { formatMoney, MEMBERSHIP_COLUMNS, PAYMENT_COLUMNS, PAYMENT_METHOD_LABEL, type Membership, type Payment } from '@/lib/domain'
 import { formatDateTime, formatLocalDate } from '@/lib/format'
+import { canPayOnline } from '@/lib/mercadopago'
 import { PageHeader, SectionTitle } from '@/components/page-header'
 import { PaymentStatusBadge } from '@/components/payment-status-badge'
 import { SubmitReceiptForm } from '@/components/student/submit-receipt-form'
@@ -15,18 +16,19 @@ export const metadata: Metadata = { title: 'Mis pagos' }
 export default async function MyPaymentsPage({ searchParams }: { searchParams: Promise<{ mp?: string }> }) {
   const { mp } = await searchParams
   const { supabase, gym, profile } = await requireMember(['student'])
-  const [{ data: m }, { data: payments }] = await Promise.all([
+  const [{ data: m }, { data: payments }, { data: mpAccount }] = await Promise.all([
     supabase.from('memberships').select(MEMBERSHIP_COLUMNS).eq('student_id', profile.id).maybeSingle(),
     supabase.from('payments').select(PAYMENT_COLUMNS).eq('student_id', profile.id).order('submitted_at', { ascending: false }).limit(50),
+    supabase.rpc('my_gym_mp'),
   ])
   const membership = m as Membership | null
   const balance = Number(membership?.balance_due ?? 0)
-  const mpEnabled = Boolean(process.env.MP_ACCESS_TOKEN)
+  const mpEnabled = canPayOnline(mpAccount as { connected?: boolean; live_mode?: boolean } | null)
   const waitingForMp = (mp === 'success' || mp === 'pending') && balance > 0
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
-      <PageHeader title="Mis pagos" description="Pagá con Mercado Pago (se acredita solo) o informá una transferencia subiendo el comprobante: el gimnasio la revisa y, al aprobarla, se acredita en tu membresía." />
+      <PageHeader title="Mis pagos" description={`${mpEnabled ? 'Pagá con Mercado Pago (se acredita solo) o informá' : 'Informá'} una transferencia subiendo el comprobante: el gimnasio la revisa y, al aprobarla, se acredita en tu membresía.`} />
 
       <section aria-labelledby="balance-title" className="grid gap-3 md:grid-cols-2">
         <div className="flex flex-col gap-1 rounded-2xl border bg-card p-5">

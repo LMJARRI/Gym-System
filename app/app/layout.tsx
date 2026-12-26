@@ -1,11 +1,12 @@
 import { Suspense } from 'react'
 import { connection } from 'next/server'
-import { requireMember } from '@/lib/session'
+import { isPlatformAdmin, requireMember } from '@/lib/session'
 import { AppHeader } from '@/components/app-header'
 
 async function MemberShell({ children }: { children: React.ReactNode }) {
   await connection()
   const { profile, gym } = await requireMember()
+  const platformAdmin = await isPlatformAdmin()
 
   return (
     <>
@@ -15,6 +16,7 @@ async function MemberShell({ children }: { children: React.ReactNode }) {
         userName={profile.full_name}
         userId={profile.id}
         teachersCanScan={gym.teachers_can_scan}
+        platformAdmin={platformAdmin}
       />
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 md:px-6">{children}</main>
     </>

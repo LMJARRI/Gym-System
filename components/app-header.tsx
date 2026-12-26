@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LogOut, UserRound } from 'lucide-react'
+import { Building2, LogOut, UserRound } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ROLE_LABEL, type AppRole } from '@/lib/domain'
 import { BrandMark } from '@/components/brand-mark'
@@ -63,12 +63,14 @@ export function AppHeader({
   userName,
   userId,
   teachersCanScan,
+  platformAdmin,
 }: {
   role: AppRole
   gymName: string
   userName: string
   userId: string
   teachersCanScan: boolean
+  platformAdmin: boolean
 }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -93,6 +95,12 @@ export function AppHeader({
             </div>
           </div>
           <div className="flex items-center gap-1">
+            {platformAdmin ? (
+              <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/plataforma" />}>
+                <Building2 aria-hidden="true" />
+                <span className="sr-only md:not-sr-only">Plataforma</span>
+              </Button>
+            ) : null}
             <NotificationBell userId={userId} />
             <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/app/perfil" />}>
               <UserRound aria-hidden="true" />
