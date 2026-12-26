@@ -47,7 +47,8 @@ pnpm platform:admin add tu@email.com     # también: list, remove
 - **Notificaciones** dentro de la app, idempotentes (`dedupe_key`).
 - **Auditoría** de cambios en las tablas principales.
 - **Elegir plan (alumno)**: en `/app/alumno/planes` el alumno ve los planes activos del dueño y elige uno. Queda como *pendiente de pago* por el precio del plan. No puede reemplazar una membresía vigente, ni borrar un saldo o un pago parcial, ni cambiar de plan con un comprobante en revisión (lo valida la base de datos en `student_select_plan`). La membresía empieza a contar desde el día en que se paga por completo.
-- **Pago con Mercado Pago** (Checkout Pro, por API): cada gimnasio vincula su propia cuenta en Configuración y **el dinero le llega directo**. El monto sale de la base de datos, nunca del navegador. La membresía se acredita **solo cuando el webhook confirma** el pago: el servidor consulta el pago a Mercado Pago con el token de ese gimnasio, verifica cuenta que cobró, referencia, monto y moneda, y lo aplica de forma atómica e idempotente. Los reembolsos y contracargos anulan el pago y devuelven el saldo. Si llega un pago que ya no corresponde (plan cambiado o pago duplicado), se avisa al dueño en vez de acreditarlo.
+- **Pago por transferencia**: el alumno ve los datos del gimnasio, transfiere y sube el comprobante. El dueño recibe un aviso, abre el comprobante, verifica que la plata haya llegado y confirma o rechaza. La membresía se acredita recién al confirmar.
+- **Pago con Mercado Pago** (Checkout Pro, por API; **apagado por ahora**, se habilita con `MP_ENABLED=true`): cada gimnasio vincula su propia cuenta en Configuración y **el dinero le llega directo**. El monto sale de la base de datos, nunca del navegador. La membresía se acredita **solo cuando el webhook confirma** el pago: el servidor consulta el pago a Mercado Pago con el token de ese gimnasio, verifica cuenta que cobró, referencia, monto y moneda, y lo aplica de forma atómica e idempotente. Los reembolsos y contracargos anulan el pago y devuelven el saldo. Si llega un pago que ya no corresponde (plan cambiado o pago duplicado), se avisa al dueño en vez de acreditarlo.
 - **Pago por transferencia**: el alumno sube el comprobante y el dueño lo aprueba o rechaza; recién ahí se acredita.
 - **Roles**: el dueño busca por nombre, email o número de socio y cambia el rol (alumno, profesor, personal o dueño) con confirmación. No puede cambiar su propio rol.
 - **Reportes** (`/app/reportes`, solo dueño): ingresos confirmados por medio, pagos por estado, asistencia por día, alumnos con más asistencias, altas. Exportación a CSV (`pagos`, `asistencias`, `alumnos`) y vista imprimible.
@@ -154,6 +155,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=      # solo en el servidor; se usa para crear cuentas
 POSTGRES_URL_NON_POOLING=       # para correr las migraciones y las pruebas
 CRON_SECRET=                    # secreto del cron de avisos (cadena larga y aleatoria)
+MP_ENABLED=false                # "true" habilita el pago con Mercado Pago
 MP_CLIENT_ID=                   # aplicación de Mercado Pago de la plataforma (opcional)
 MP_CLIENT_SECRET=               # solo servidor
 MP_WEBHOOK_SECRET=              # firma de webhooks de Mercado Pago (recomendada)
@@ -200,7 +202,7 @@ La plataforma tiene **una aplicación** de Mercado Pago y cada gimnasio la autor
 1. En *Mercado Pago Developers* → Tus integraciones, creá una aplicación con Checkout Pro.
 2. En los datos de la aplicación cargá la **URL de redireccionamiento** `https://TU-DOMINIO/api/mercadopago/callback` y activá el **flujo con PKCE**.
 3. En Webhooks configurá `https://TU-DOMINIO/api/mercadopago/webhook` con el evento **Pagos**.
-4. Cargá `MP_CLIENT_ID`, `MP_CLIENT_SECRET` y `MP_WEBHOOK_SECRET` en las variables del servidor.
+4. Cargá `MP_ENABLED=true`, `MP_CLIENT_ID`, `MP_CLIENT_SECRET` y `MP_WEBHOOK_SECRET` en las variables del servidor.
 
 ### Vincular un gimnasio (cada dueño)
 Configuración → Mercado Pago → **Vincular Mercado Pago**. La moneda del gimnasio debe coincidir con la de su cuenta.

@@ -104,11 +104,11 @@ export function buildPreference(input: {
 // ---------------------------------------------------------------------------
 export type MpAppConfig = { clientId: string; clientSecret: string; testMode: boolean }
 
-/** The platform's Mercado Pago application. Null when it isn't configured: online payment is simply not offered. */
+/** The platform's Mercado Pago application. Null unless MP_ENABLED=true and it is configured: only bank transfer is offered. */
 export function mpAppConfig(): MpAppConfig | null {
   const clientId = process.env.MP_CLIENT_ID
   const clientSecret = process.env.MP_CLIENT_SECRET
-  if (!clientId || !clientSecret) return null
+  if (process.env.MP_ENABLED !== 'true' || !clientId || !clientSecret) return null
   // Test mode unless it is switched off explicitly, so nobody charges real money by accident.
   return { clientId, clientSecret, testMode: process.env.MP_TEST_MODE !== 'false' }
 }

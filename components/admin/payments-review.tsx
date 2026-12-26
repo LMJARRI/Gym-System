@@ -42,9 +42,16 @@ async function fetchPayments([, gymId, status]: [string, string, PaymentStatus])
 }
 
 export async function openReceipt(path: string) {
+  // Opened before waiting for the link: phones block windows that don't open right on the tap.
+  const tab = window.open('', '_blank')
+  if (tab) tab.opener = null
   const { data, error } = await createClient().storage.from('receipts').createSignedUrl(path, 120)
-  if (error || !data) return toast.error('No se pudo abrir el comprobante.')
-  window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  if (error || !data) {
+    tab?.close()
+    return toast.error('No se pudo abrir el comprobante.')
+  }
+  if (tab) tab.location.href = data.signedUrl
+  else window.location.href = data.signedUrl
 }
 
 export function PaymentsReview({ gymId, currency, timeZone, initialStatus }: { gymId: string; currency: string; timeZone: string; initialStatus: PaymentStatus }) {
@@ -66,7 +73,7 @@ export function PaymentsReview({ gymId, currency, timeZone, initialStatus }: { g
         : await supabase.rpc('owner_review_payment', { p_payment: action.payment.id, p_approve: action.kind === 'approve', p_notes: notes.trim() || null })
     setBusy(false)
     if (error) return toast.error(rpcErrorMessage(error))
-    toast.success(action.kind === 'approve' ? 'Pago aprobado y aplicado a la membresía' : action.kind === 'reject' ? 'Pago rechazado' : 'Pago anulado')
+    toast.success(action.kind === 'approve' ? 'Pago confirmado y acreditado en la membresía' : action.kind === 'reject' ? 'Pago rechazado' : 'Pago anulado')
     setAction(null)
     setNotes('')
     mutate()
@@ -128,7 +135,7 @@ export function PaymentsReview({ gymId, currency, timeZone, initialStatus }: { g
                 )}
                 {p.status === 'pending' && (
                   <>
-                    <Button size="sm" onClick={() => setAction({ payment: p, kind: 'approve' })}>Aprobar</Button>
+                    <Button size="sm" onClick={() => setAction({ payment: p, kind: 'approve' })}>Confirmar pago</Button>
                     <Button size="sm" variant="outline" onClick={() => setAction({ payment: p, kind: 'reject' })}>Rechazar</Button>
                   </>
                 )}
@@ -145,14 +152,20 @@ export function PaymentsReview({ gymId, currency, timeZone, initialStatus }: { g
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {action?.kind === 'approve' ? 'Aprobar pago' : action?.kind === 'reject' ? 'Rechazar pago' : 'Anular pago'}
+              {action?.kind === 'approve' ? 'Confirmar pago' : action?.kind === 'reject' ? 'Rechazar pago' : 'Anular pago'}
             </DialogTitle>
             <DialogDescription>
               {action && `${action.payment.profiles?.full_name ?? ''} · ${formatMoney(Number(action.payment.amount), currency)}`}
-              {action?.kind === 'approve' && '. Se descuenta del saldo de la membresía y, si queda saldada, se activa.'}
+              {action?.kind === 'approve' && '. Verificá que la transferencia figure en tu cuenta: el comprobante solo no garantiza que la plata haya llegado. Al confirmar se descuenta del saldo y, si queda saldada, la membresía se activa.'}
               {action?.kind === 'void' && '. Se revierte el monto aplicado a la membresía. Queda registrado en auditoría.'}
             </DialogDescription>
           </DialogHeader>
+          {action?.kind !== 'void' && action?.payment.receipt_path ? (
+            <Button variant="outline" onClick={() => openReceipt(action.payment.receipt_path!)}>
+              <FileText aria-hidden="true" />
+              Ver comprobante
+            </Button>
+          ) : null}
           <div className="flex flex-col gap-2">
             <Label htmlFor="review-notes">{action?.kind === 'approve' ? 'Nota (opcional)' : 'Motivo'}</Label>
             <Textarea id="review-notes" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -160,7 +173,7 @@ export function PaymentsReview({ gymId, currency, timeZone, initialStatus }: { g
           <DialogFooter>
             <Button variant="outline" onClick={() => setAction(null)}>Cancelar</Button>
             <Button variant={action?.kind === 'approve' ? 'default' : 'destructive'} disabled={busy} onClick={confirm}>
-              {busy ? 'Procesando…' : 'Confirmar'}
+              {busy ? 'Procesando…' : action?.kind === 'approve' ? 'Recibí el pago' : action?.kind === 'reject' ? 'Rechazar' : 'Anular'}
             </Button>
           </DialogFooter>
         </DialogContent>

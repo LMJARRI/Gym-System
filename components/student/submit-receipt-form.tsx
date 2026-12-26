@@ -13,10 +13,10 @@ import { Textarea } from '@/components/ui/textarea'
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }
 const MAX = 5 * 1024 * 1024
 
-export function SubmitReceiptForm({ gymId, userId, currency, suggested, disabled }: { gymId: string; userId: string; currency: string; suggested?: number; disabled?: boolean }) {
+export function SubmitReceiptForm({ gymId, userId, currency, suggested, disabled, today }: { gymId: string; userId: string; currency: string; suggested?: number; disabled?: boolean; today: string }) {
   const router = useRouter()
   const [amount, setAmount] = useState(suggested ? String(suggested) : '')
-  const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10))
+  const [paidOn, setPaidOn] = useState(today)
   const [notes, setNotes] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -73,7 +73,7 @@ export function SubmitReceiptForm({ gymId, userId, currency, suggested, disabled
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="sp-date">Fecha de la transferencia</Label>
-        <Input id="sp-date" type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="h-10" />
+        <Input id="sp-date" type="date" max={today} required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="h-10" />
       </div>
       <div className="flex flex-col gap-2 md:col-span-2">
         <Label htmlFor="sp-file">Comprobante</Label>

@@ -16,7 +16,9 @@ try {
     create table if not exists public._gym_system_migrations (
       name text primary key,
       applied_at timestamptz not null default now()
-    )
+    );
+    alter table public._gym_system_migrations enable row level security;
+    revoke all on public._gym_system_migrations from anon, authenticated
   `)
   const applied = new Set((await client.query('select name from public._gym_system_migrations')).rows.map((row) => row.name))
   for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
