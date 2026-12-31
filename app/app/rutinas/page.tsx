@@ -37,14 +37,19 @@ export default async function RoutinesPage() {
         title="Rutinas"
         description={profile.role === 'owner' ? 'Todas las rutinas del gimnasio.' : 'Rutinas de tus alumnos asignados.'}
         actions={
-          <Button nativeButton={false} render={<Link href="/app/rutinas/nueva" />}>
-            <Plus aria-hidden="true" />
-            Nueva rutina
-          </Button>
+          <>
+            <Button variant="outline" nativeButton={false} render={<Link href="/app/rutinas/guardadas" />}>
+              Rutinas guardadas
+            </Button>
+            <Button nativeButton={false} render={<Link href="/app/rutinas/nueva" />}>
+              <Plus aria-hidden="true" />
+              Nueva rutina
+            </Button>
+          </>
         }
       />
       {rows.length === 0 ? (
-        <EmptyState title="Todavía no hay rutinas" detail="Creá una rutina y asignala a un alumno." />
+        <EmptyState title="Todavía no hay rutinas" detail="Creá una para un alumno, o armá una rutina guardada y dásela a varios a la vez." />
       ) : (
         <ul className="flex flex-col divide-y overflow-hidden rounded-2xl border bg-card">
           {rows.map((r) => (

@@ -14,18 +14,7 @@ import { NativeSelect } from '@/components/native-select'
 import { SectionTitle } from '@/components/page-header'
 import type { Exercise } from '@/components/routines/exercises-manager'
 import type { PersonOption } from '@/components/routines/editor-data'
-
-export type RoutineItem = {
-  key: string
-  exercise_id: string
-  sets: number
-  reps: string
-  weight_kg: string
-  rest_seconds: string
-  duration_seconds: string
-  distance_m: string
-  notes: string
-}
+import type { RoutineItem, SavedRoutine } from '@/lib/routines'
 
 export type RoutineDraft = {
   id?: string
@@ -50,12 +39,18 @@ export function RoutineEditor({
   teachers,
   isOwner,
   initial,
+  savedMode = false,
+  savedRoutines = [],
 }: {
   students: PersonOption[]
   exercises: Exercise[]
   teachers: PersonOption[]
   isOwner: boolean
   initial: RoutineDraft
+  /** Edits a saved routine: no student, dates or status. */
+  savedMode?: boolean
+  /** Saved routines offered as a starting point. */
+  savedRoutines?: SavedRoutine[]
 }) {
   const router = useRouter()
   const [d, setD] = useState<RoutineDraft>(initial.exercises.length ? initial : { ...initial, exercises: [newItem()] })
@@ -75,43 +70,51 @@ export function RoutineEditor({
       return { ...p, exercises: next }
     })
 
+  function startFrom(id: string) {
+    const saved = savedRoutines.find((r) => r.id === id)
+    if (!saved) return
+    const hasWork = d.exercises.some((i) => i.exercise_id)
+    if (hasWork && !window.confirm('Se reemplazan los ejercicios que ya cargaste. ¿Seguimos?')) return
+    setD((p) => ({ ...p, name: saved.name, goal: saved.goal, description: saved.description, exercises: saved.exercises.map((i) => ({ ...i, key: crypto.randomUUID() })) }))
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    if (!d.student_id) return toast.error('Elegí un alumno.')
+    if (!savedMode && !d.student_id) return toast.error('Elegí un alumno.')
     if (!d.name.trim()) return toast.error('Poné un nombre a la rutina.')
     const items = d.exercises.filter((i) => i.exercise_id)
     if (items.length === 0) return toast.error('Agregá al menos un ejercicio.')
     if (items.some((i) => !Number.isInteger(i.sets) || i.sets < 1 || i.sets > 50)) return toast.error('Las series deben estar entre 1 y 50.')
     if (d.ends_on && d.ends_on < d.starts_on) return toast.error('La fecha de fin es anterior al inicio.')
 
+    const content = {
+      name: d.name.trim(),
+      goal: d.goal,
+      description: d.description,
+      exercises: items.map((i) => ({
+        exercise_id: i.exercise_id,
+        sets: i.sets,
+        reps: i.reps,
+        weight_kg: i.weight_kg,
+        rest_seconds: i.rest_seconds,
+        duration_seconds: i.duration_seconds,
+        distance_m: i.distance_m,
+        notes: i.notes,
+      })),
+    }
+
     setSaving(true)
-    const { data, error } = await createClient().rpc('save_routine', {
-      p_routine: d.id ?? null,
-      p: {
-        student_id: d.student_id,
-        teacher_id: d.teacher_id || null,
-        name: d.name.trim(),
-        goal: d.goal,
-        description: d.description,
-        starts_on: d.starts_on,
-        ends_on: d.ends_on,
-        status: d.status,
-        exercises: items.map((i) => ({
-          exercise_id: i.exercise_id,
-          sets: i.sets,
-          reps: i.reps,
-          weight_kg: i.weight_kg,
-          rest_seconds: i.rest_seconds,
-          duration_seconds: i.duration_seconds,
-          distance_m: i.distance_m,
-          notes: i.notes,
-        })),
-      },
-    })
+    const supabase = createClient()
+    const { data, error } = savedMode
+      ? await supabase.rpc('save_routine_template', { p_template: d.id ?? null, p: content })
+      : await supabase.rpc('save_routine', {
+          p_routine: d.id ?? null,
+          p: { ...content, student_id: d.student_id, teacher_id: d.teacher_id || null, starts_on: d.starts_on, ends_on: d.ends_on, status: d.status },
+        })
     setSaving(false)
     if (error) return toast.error(rpcErrorMessage(error, 'No se pudo guardar la rutina'))
-    toast.success(d.id ? 'Rutina actualizada' : 'Rutina creada')
-    router.push(`/app/rutinas/${data as string}`)
+    toast.success(savedMode ? 'Rutina guardada' : d.id ? 'Rutina actualizada' : 'Rutina creada')
+    router.push(savedMode ? `/app/rutinas/guardadas/${data as string}` : `/app/rutinas/${data as string}`)
     router.refresh()
   }
 
@@ -120,6 +123,17 @@ export function RoutineEditor({
       <section aria-labelledby="r-data" className="flex flex-col gap-3">
         <SectionTitle id="r-data">Datos</SectionTitle>
         <div className="grid gap-4 rounded-2xl border bg-card p-5 md:grid-cols-2">
+          {!savedMode && !d.id && savedRoutines.length > 0 && (
+            <div className="flex flex-col gap-2 md:col-span-2">
+              <Label htmlFor="r-from">Empezar desde una rutina guardada (opcional)</Label>
+              <NativeSelect id="r-from" defaultValue="" onChange={(e) => startFrom(e.target.value)}>
+                <option value="">Empezar de cero</option>
+                {savedRoutines.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </NativeSelect>
+              <p className="text-xs text-muted-foreground">Se copian los ejercicios y podés ajustarlos para este alumno.</p>
+            </div>
+          )}
+          {!savedMode && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="r-student">Alumno</Label>
             <NativeSelect id="r-student" required value={d.student_id} onChange={(e) => set('student_id', e.target.value)}>
@@ -129,7 +143,8 @@ export function RoutineEditor({
               ))}
             </NativeSelect>
           </div>
-          {isOwner && (
+          )}
+          {!savedMode && isOwner && (
             <div className="flex flex-col gap-2">
               <Label htmlFor="r-teacher">Profesor responsable</Label>
               <NativeSelect id="r-teacher" value={d.teacher_id} onChange={(e) => set('teacher_id', e.target.value)}>
@@ -146,6 +161,8 @@ export function RoutineEditor({
             <Label htmlFor="r-goal">Objetivo</Label>
             <Input id="r-goal" maxLength={200} value={d.goal} onChange={(e) => set('goal', e.target.value)} className="h-10" />
           </div>
+          {!savedMode && (
+          <>
           <div className="flex flex-col gap-2">
             <Label htmlFor="r-start">Inicio</Label>
             <Input id="r-start" type="date" required value={d.starts_on} onChange={(e) => set('starts_on', e.target.value)} className="h-10" />
@@ -161,6 +178,8 @@ export function RoutineEditor({
             </NativeSelect>
             <p className="text-xs text-muted-foreground">Los borradores no los ve el alumno.</p>
           </div>
+          </>
+          )}
           <div className="flex flex-col gap-2 md:col-span-2">
             <Label htmlFor="r-desc">Indicaciones generales</Label>
             <Textarea id="r-desc" maxLength={1000} value={d.description} onChange={(e) => set('description', e.target.value)} />
@@ -239,7 +258,7 @@ export function RoutineEditor({
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={() => router.back()}>Cancelar</Button>
-        <Button type="submit" disabled={saving}>{saving ? 'Guardando…' : d.id ? 'Guardar nueva versión' : 'Crear rutina'}</Button>
+        <Button type="submit" disabled={saving}>{saving ? 'Guardando…' : savedMode ? 'Guardar rutina' : d.id ? 'Guardar nueva versión' : 'Crear rutina'}</Button>
       </div>
     </form>
   )
