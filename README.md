@@ -47,6 +47,7 @@ pnpm platform:admin add tu@email.com     # también: list, remove
 - **Notificaciones** dentro de la app, idempotentes (`dedupe_key`).
 - **Auditoría** de cambios en las tablas principales.
 - **Elegir plan (alumno)**: en `/app/alumno/planes` el alumno ve los planes activos del dueño y elige uno. Queda como *pendiente de pago* por el precio del plan. No puede reemplazar una membresía vigente, ni borrar un saldo o un pago parcial, ni cambiar de plan con un comprobante en revisión (lo valida la base de datos en `student_select_plan`). La membresía empieza a contar desde el día en que se paga por completo.
+- **Rutinas guardadas** (`/app/rutinas/guardadas`): se arma una rutina una sola vez y se asigna a varios alumnos juntos. Cada alumno recibe una copia propia; cambiar o borrar la guardada no toca las ya asignadas. La usan todos los profesores y la modifican su autor o el dueño.
 - **Pago por transferencia**: el alumno ve los datos del gimnasio, transfiere y sube el comprobante. El dueño recibe un aviso, abre el comprobante, verifica que la plata haya llegado y confirma o rechaza. La membresía se acredita recién al confirmar.
 - **Pago con Mercado Pago** (Checkout Pro, por API; **apagado por ahora**, se habilita con `MP_ENABLED=true`): cada gimnasio vincula su propia cuenta en Configuración y **el dinero le llega directo**. El monto sale de la base de datos, nunca del navegador. La membresía se acredita **solo cuando el webhook confirma** el pago: el servidor consulta el pago a Mercado Pago con el token de ese gimnasio, verifica cuenta que cobró, referencia, monto y moneda, y lo aplica de forma atómica e idempotente. Los reembolsos y contracargos anulan el pago y devuelven el saldo. Si llega un pago que ya no corresponde (plan cambiado o pago duplicado), se avisa al dueño en vez de acreditarlo.
 - **Pago por transferencia**: el alumno sube el comprobante y el dueño lo aprueba o rechaza; recién ahí se acredita.
@@ -134,6 +135,7 @@ scripts/                   Migraciones, administradores de la plataforma y prueb
 | `access_events`    | Cada intento de ingreso, autorizado o rechazado, con motivo. |
 | `attendance_days`  | Una fila por alumno y por día con primer y último ingreso.   |
 | `gym_mp_accounts`  | Cuenta de Mercado Pago de cada gimnasio (tokens cifrados).   |
+| `routine_templates` | Rutinas guardadas para asignar a varios alumnos.            |
 | `platform_admins`  | Cuentas con acceso al panel de la plataforma.                |
 | `platform_gym_details` | Abono, notas y motivo de suspensión de cada gimnasio.    |
 | `platform_settings` | Ajustes generales, como el alta libre de gimnasios.         |
