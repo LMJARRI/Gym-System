@@ -13,6 +13,7 @@ function signUpErrorMessage(code: string | undefined): string {
   if (code === 'invalid_email') return 'Ingresá un email válido.'
   if (code === 'invalid_name') return 'Ingresá tu nombre y apellido.'
   if (code === 'rate_limited') return 'Demasiados intentos. Esperá unos minutos.'
+  if (code === 'email_failed') return 'No pudimos enviarte el email de confirmación. Probá de nuevo en unos minutos.'
   // Never confirm whether the email is already registered.
   if (code === 'cannot_create') return 'No pudimos crear la cuenta con esos datos. Si ya tenés cuenta, ingresá.'
   return 'Ocurrió un error inesperado. Intentá de nuevo.'
@@ -44,6 +45,11 @@ export function SignUpForm() {
         const data = (await res.json().catch(() => ({}))) as { error?: string }
         setError(signUpErrorMessage(data.error))
         setIsLoading(false)
+        return
+      }
+      const { verify } = (await res.json().catch(() => ({}))) as { verify?: boolean }
+      if (verify) {
+        router.push('/auth/sign-up-success')
         return
       }
       const { error: signInError } = await createClient().auth.signInWithPassword({ email, password })

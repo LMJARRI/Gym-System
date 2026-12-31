@@ -15,6 +15,7 @@ export function InviteOwnerDialog({ gymId, initialOpen }: { gymId: string; initi
   const [email, setEmail] = useState('')
   const [existingName, setExistingName] = useState<string | null>(null)
   const [link, setLink] = useState<string | null>(null)
+  const [emailed, setEmailed] = useState(false)
   const [busy, setBusy] = useState(false)
 
   function close() {
@@ -34,7 +35,7 @@ export function InviteOwnerDialog({ gymId, initialOpen }: { gymId: string; initi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gym_id: gymId, full_name: fullName, email, attach_existing: existingName !== null }),
       })
-      const data = (await res.json().catch(() => ({}))) as { link?: string | null; error?: string; existing_name?: string }
+      const data = (await res.json().catch(() => ({}))) as { link?: string | null; emailed?: boolean; error?: string; existing_name?: string }
       if (data.existing_name) {
         setExistingName(data.existing_name)
         return
@@ -46,6 +47,7 @@ export function InviteOwnerDialog({ gymId, initialOpen }: { gymId: string; initi
       router.refresh()
       if (data.link) {
         setLink(data.link)
+        setEmailed(data.emailed === true)
       } else {
         toast.success('Listo: esa cuenta ahora es dueña del gimnasio')
         close()
@@ -75,13 +77,14 @@ export function InviteOwnerDialog({ gymId, initialOpen }: { gymId: string; initi
           <DialogHeader>
             <DialogTitle>Invitar dueño</DialogTitle>
             <DialogDescription>
-              Se genera un enlace de un solo uso para que elija su contraseña. El sistema no envía el email: pasáselo vos. Si ya lo invitaste y no entró, volvé a cargar su email para obtener un enlace nuevo.
+              Se genera un enlace de un solo uso para que elija su contraseña. Si ya lo invitaste y no entró, volvé a cargar su email para obtener un enlace nuevo.
             </DialogDescription>
           </DialogHeader>
           {link ? (
             <div className="flex flex-col gap-3">
               <Label htmlFor="owner-link">Enlace de invitación</Label>
               <Input id="owner-link" readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
+              <p role="status" className="text-sm">{emailed ? `Se lo enviamos por email a ${email}. También podés pasárselo vos.` : 'Pasale vos el enlace, por ejemplo por WhatsApp.'}</p>
               <p className="text-xs text-muted-foreground">Quien tenga este enlace entra como dueño. Compartilo solo con esa persona.</p>
               <DialogFooter>
                 <Button onClick={copy}>Copiar enlace</Button>
@@ -110,7 +113,7 @@ export function InviteOwnerDialog({ gymId, initialOpen }: { gymId: string; initi
               </div>
               {existingName !== null ? (
                 <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
-                  Ya hay una cuenta con ese email a nombre de <strong>{existingName}</strong>. El registro no verifica emails: confirmá con la persona que la cuenta es suya antes de hacerla dueña.
+                  Ya hay una cuenta con ese email a nombre de <strong>{existingName}</strong>. Puede haberse creado sin verificar el email: confirmá con la persona que la cuenta es suya antes de hacerla dueña.
                 </p>
               ) : null}
               <DialogFooter>

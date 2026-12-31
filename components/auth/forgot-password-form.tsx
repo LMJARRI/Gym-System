@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,13 +16,14 @@ export function ForgotPasswordForm() {
     const email = String(new FormData(e.currentTarget).get('email') ?? '').trim()
     setIsLoading(true)
     setError(null)
-    const { error } = await createClient().auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password`,
-    })
+    const res = await fetch('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }).catch(() => null)
     setIsLoading(false)
-    // Same answer whether or not the email exists, so this form can't be used to probe accounts.
-    if (error && (error.status === 429 || error.code === 'over_email_send_rate_limit')) {
-      setError('Demasiados intentos. Esperá unos minutos y probá de nuevo.')
+    if (!res?.ok) {
+      setError(res?.status === 429 ? 'Demasiados intentos. Esperá unos minutos y probá de nuevo.' : 'No se pudo enviar. Revisá tu conexión y probá de nuevo.')
       return
     }
     setSent(true)

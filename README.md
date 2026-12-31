@@ -50,11 +50,10 @@ pnpm platform:admin add tu@email.com     # también: list, remove
 - **Rutinas guardadas** (`/app/rutinas/guardadas`): se arma una rutina una sola vez y se asigna a varios alumnos juntos. Cada alumno recibe una copia propia; cambiar o borrar la guardada no toca las ya asignadas. La usan todos los profesores y la modifican su autor o el dueño.
 - **Pago por transferencia**: el alumno ve los datos del gimnasio, transfiere y sube el comprobante. El dueño recibe un aviso, abre el comprobante, verifica que la plata haya llegado y confirma o rechaza. La membresía se acredita recién al confirmar.
 - **Pago con Mercado Pago** (Checkout Pro, por API; **apagado por ahora**, se habilita con `MP_ENABLED=true`): cada gimnasio vincula su propia cuenta en Configuración y **el dinero le llega directo**. El monto sale de la base de datos, nunca del navegador. La membresía se acredita **solo cuando el webhook confirma** el pago: el servidor consulta el pago a Mercado Pago con el token de ese gimnasio, verifica cuenta que cobró, referencia, monto y moneda, y lo aplica de forma atómica e idempotente. Los reembolsos y contracargos anulan el pago y devuelven el saldo. Si llega un pago que ya no corresponde (plan cambiado o pago duplicado), se avisa al dueño en vez de acreditarlo.
-- **Pago por transferencia**: el alumno sube el comprobante y el dueño lo aprueba o rechaza; recién ahí se acredita.
 - **Roles**: el dueño busca por nombre, email o número de socio y cambia el rol (alumno, profesor, personal o dueño) con confirmación. No puede cambiar su propio rol.
 - **Reportes** (`/app/reportes`, solo dueño): ingresos confirmados por medio, pagos por estado, asistencia por día, alumnos con más asistencias, altas. Exportación a CSV (`pagos`, `asistencias`, `alumnos`) y vista imprimible.
 - **Invitaciones** (Configuración → *Invitar persona*): crea la cuenta dentro del gimnasio del dueño y devuelve un enlace de un solo uso. **El sistema no envía el email**; el dueño comparte el enlace.
-- **Recuperación de contraseña** por email (`/auth/forgot-password`). Requiere que Supabase tenga SMTP configurado.
+- **Recuperación de contraseña** por email (`/auth/forgot-password`). Con Brevo configurado sale por ahí; si no, depende del SMTP de Supabase.
 - **Avisos de vencimiento programados**: `/api/cron/notices`, ejecutado una vez al día por Vercel Cron (`vercel.json`).
 
 ---
@@ -71,7 +70,7 @@ pnpm platform:admin add tu@email.com     # también: list, remove
 El **administrador de la plataforma** no es un rol del gimnasio: se guarda aparte (`platform_admins`) y se activa con `pnpm platform:admin add`.
 
 ### ¿Cómo me convierto en dueño de un gimnasio?
-1. Creá una cuenta en `/auth/sign-up`. La cuenta queda activa al instante, sin verificación por email.
+1. Creá una cuenta en `/auth/sign-up`. Con el envío de emails configurado hay que confirmar la dirección; sin él, la cuenta queda activa al instante.
 2. En la pantalla de bienvenida elegí **"Crear gimnasio"** (si el alta libre está apagada, te invita el administrador de la plataforma). Quien crea el gimnasio queda automáticamente como **dueño (`owner`)**.
 3. Desde **Configuración** copiá el código de invitación y compartilo. Quien se una con ese código entra como alumno, y desde ahí podés cambiarle el rol.
 
@@ -157,6 +156,8 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=      # solo en el servidor; se usa para crear cuentas
 POSTGRES_URL_NON_POOLING=       # para correr las migraciones y las pruebas
 CRON_SECRET=                    # secreto del cron de avisos (cadena larga y aleatoria)
+BREVO_API_KEY=                  # envío de emails (opcional), solo servidor
+EMAIL_FROM=                     # remitente verificado en Brevo
 MP_ENABLED=false                # "true" habilita el pago con Mercado Pago
 MP_CLIENT_ID=                   # aplicación de Mercado Pago de la plataforma (opcional)
 MP_CLIENT_SECRET=               # solo servidor
@@ -193,6 +194,18 @@ pnpm test:e2e    # asistencia end-to-end contra el proyecto real de Supabase
 La suite e2e (`scripts/test-attendance.mjs`) crea usuarios temporales, prueba QR válido, vencido, reutilizado, escaneos concurrentes, reintentos, membresías, alcance de profesores, zona horaria y tiempo real, y al final borra lo que creó. **Usá un proyecto de Supabase de desarrollo, no el de producción.**
 
 > Cobertura actual: la asistencia por QR tiene pruebas e2e. Pagos, rutinas, permisos entre gimnasios, invitaciones y recuperación de contraseña **no tienen pruebas automáticas todavía**: verificalos a mano antes de usar datos reales (ver la lista de abajo).
+
+---
+
+## Emails
+
+Se envían con [Brevo](https://www.brevo.com) si están `BREVO_API_KEY` y `EMAIL_FROM`: confirmación de cuenta, invitaciones, cambio de contraseña y avisos de vencimiento a los alumnos.
+
+1. Creá una cuenta en Brevo y verificá el remitente (Senders).
+2. Generá una clave de API. Si Brevo rechaza los envíos por IP desconocida, desactivá el bloqueo de IP para las claves de API: Vercel no usa una IP fija.
+3. Cargá las dos variables y volvé a desplegar.
+
+Con un dominio propio autenticado en Brevo los mensajes llegan mejor y se ven más confiables que desde una dirección de Gmail.
 
 ---
 
@@ -245,7 +258,8 @@ Configuración → Miembros → desactivar la cuenta (`account_status = inactive
 ## Limitaciones conocidas
 - Los pagos con Mercado Pago son uno por período: no hay débito automático.
 - Si un gimnasio cambia o desvincula su cuenta, los pagos en curso y los reembolsos de la anterior se registran a mano.
-- El registro no verifica que el email sea de quien crea la cuenta.
+- Sin `BREVO_API_KEY` y `EMAIL_FROM`, el registro no verifica que el email sea de quien crea la cuenta.
+- Los avisos de vencimiento por email se limitan a 150 por día, para no agotar el cupo gratuito de Brevo (300).
 - No se envían emails de invitación ni de avisos: las notificaciones son solo dentro de la app.
 - El limitador de registros (`/api/auth/sign-up`) es por instancia y en memoria: sirve como freno básico, no como protección fuerte.
 - La PWA es instalable (manifest e íconos) pero no tiene service worker: no funciona sin conexión.

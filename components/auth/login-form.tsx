@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 // Only the credential/existence signal is genericized; actionable errors pass through.
 function loginErrorMessage(error: unknown): string {
   const { code, status } = (error ?? {}) as { code?: string; status?: number }
-  if (code === 'email_not_confirmed') return 'Confirmá tu email: revisá tu bandeja de entrada.'
+  if (code === 'email_not_confirmed') return 'Todavía no confirmaste tu email. Revisá tu bandeja y el spam; si no te llegó, registrate de nuevo con el mismo email y te enviamos otro.'
   if (code === 'over_request_rate_limit' || status === 429) return 'Demasiados intentos. Esperá un momento.'
   if (code === 'invalid_credentials') return 'Email o contraseña incorrectos.'
   return 'Ocurrió un error inesperado. Intentá de nuevo.'
