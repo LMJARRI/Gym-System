@@ -8,7 +8,7 @@ export default function SignUpPage() {
   return (
     <AuthShell
       title="Crear cuenta"
-      description="Después de confirmar tu email vas a poder unirte a tu gimnasio con su código o crear uno nuevo."
+      description="Después vas a poder unirte a tu gimnasio con su código."
     >
       <SignUpForm />
     </AuthShell>

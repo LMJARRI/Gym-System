@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppRole } from '@/lib/domain'
+import { confirmUrl } from '@/lib/auth-links'
+import { emailEnabled, inviteEmail, sendEmail } from '@/lib/email'
 
 export type InviteResult =
-  | { kind: 'invited'; link: string }
+  | { kind: 'invited'; link: string; emailed: boolean }
   | { kind: 'has_account'; userId: string; fullName: string; inGym: boolean }
   | { kind: 'already_member' }
   | { kind: 'failed'; error: string }
@@ -10,7 +12,7 @@ export type InviteResult =
 /**
  * Creates an account, attaches it to a gym and returns a one-time link. Server only: `admin` is the service-role client
  * and the caller must have checked permissions. If the person was already invited to THIS gym and never signed in,
- * a new link is returned. Accounts that already existed are never modified nor deleted here.
+ * a new link is returned. The link is also emailed when an email provider is configured. Accounts that already existed are never modified nor deleted here.
  */
 export async function inviteToGym(
   admin: SupabaseClient,
@@ -60,6 +62,11 @@ export async function inviteToGym(
     }
   }
 
-  const params = new URLSearchParams({ token_hash: link.properties.hashed_token, type: 'invite', next: '/auth/reset-password' })
-  return { kind: 'invited', link: `${origin}/auth/confirm?${params}` }
+  const url = confirmUrl(origin, link.properties.hashed_token, 'invite', '/auth/reset-password')
+  let emailed = false
+  if (emailEnabled()) {
+    const { data: gym } = await admin.from('gyms').select('name').eq('id', gymId).maybeSingle<{ name: string }>()
+    emailed = gym ? await sendEmail(email, inviteEmail(url, gym.name)) : false
+  }
+  return { kind: 'invited', link: url, emailed }
 }

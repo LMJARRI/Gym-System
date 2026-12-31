@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { inviteToGym } from '@/lib/invitations'
+import { siteUrl } from '@/lib/mercadopago'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -9,7 +10,7 @@ const INVITABLE_ROLES = ['student', 'teacher', 'staff'] as const
 
 /**
  * Owner-only. Creates (or re-links) an account, attaches it to the OWNER'S gym and returns a one-time
- * invitation link. No email is sent from here: the owner shares the link. The gym id is never taken from the body.
+ * invitation link, which is also emailed if a provider is configured. The gym id is never taken from the body.
  */
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -40,10 +41,10 @@ export async function POST(request: NextRequest) {
   if (fullName.length < 2) return NextResponse.json({ error: 'Ingresá el nombre' }, { status: 400, headers: NO_STORE })
   if (!role) return NextResponse.json({ error: 'Rol inválido' }, { status: 400, headers: NO_STORE })
 
-  const result = await inviteToGym(createAdminClient(), { email, fullName, gymId: me.gym_id, role, origin: request.nextUrl.origin })
+  const result = await inviteToGym(createAdminClient(), { email, fullName, gymId: me.gym_id, role, origin: siteUrl(request.nextUrl.origin) })
   switch (result.kind) {
     case 'invited':
-      return NextResponse.json({ ok: true, link: result.link }, { headers: NO_STORE })
+      return NextResponse.json({ ok: true, link: result.link, emailed: result.emailed }, { headers: NO_STORE })
     case 'already_member':
       return NextResponse.json({ error: 'Esa persona ya es parte del gimnasio.' }, { status: 409, headers: NO_STORE })
     case 'has_account':

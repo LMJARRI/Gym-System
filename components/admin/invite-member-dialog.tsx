@@ -17,6 +17,7 @@ export function InviteMemberDialog({ onInvited }: { onInvited?: () => void }) {
   const [role, setRole] = useState<InviteRole>('student')
   const [busy, setBusy] = useState(false)
   const [link, setLink] = useState<string | null>(null)
+  const [emailed, setEmailed] = useState(false)
 
   function reset() {
     setFullName('')
@@ -34,12 +35,13 @@ export function InviteMemberDialog({ onInvited }: { onInvited?: () => void }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ full_name: fullName, email, role }),
       })
-      const data = (await res.json().catch(() => ({}))) as { link?: string; error?: string }
+      const data = (await res.json().catch(() => ({}))) as { link?: string; emailed?: boolean; error?: string }
       if (!res.ok || !data.link) {
         toast.error(data.error ?? 'No se pudo crear la invitación')
         return
       }
       setLink(data.link)
+      setEmailed(data.emailed === true)
       toast.success('Invitación creada')
       onInvited?.()
     } catch {
@@ -73,13 +75,14 @@ export function InviteMemberDialog({ onInvited }: { onInvited?: () => void }) {
           <DialogHeader>
             <DialogTitle>Invitar persona</DialogTitle>
             <DialogDescription>
-              Se crea la cuenta en tu gimnasio y se genera un enlace de un solo uso para que elija su contraseña. El sistema no envía el email: compartí el enlace por el medio que prefieras.
+              Se crea la cuenta en tu gimnasio y se genera un enlace de un solo uso para que elija su contraseña.
             </DialogDescription>
           </DialogHeader>
           {link ? (
             <div className="flex flex-col gap-3">
               <Label htmlFor="invite-link">Enlace de invitación</Label>
               <Input id="invite-link" readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
+              <p role="status" className="text-sm">{emailed ? `Se lo enviamos por email a ${email}. También podés pasárselo vos.` : 'Pasale vos el enlace, por ejemplo por WhatsApp.'}</p>
               <p className="text-xs text-muted-foreground">Quien tenga este enlace puede entrar a la cuenta. Compartilo solo con la persona invitada.</p>
               <DialogFooter>
                 <Button variant="outline" onClick={reset}>
