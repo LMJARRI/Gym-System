@@ -5,24 +5,14 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { formatLocalDate } from '@/lib/format'
+import type { Measurement } from '@/lib/measurements'
+import { changeText, formatNumber } from '@/lib/progress'
+import { LineChart, MetricPicker } from '@/components/progress/line-chart'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SectionTitle } from '@/components/page-header'
-
-export type Measurement = {
-  id: string
-  measured_on: string
-  weight_kg: number | null
-  height_cm: number | null
-  chest_cm: number | null
-  waist_cm: number | null
-  hip_cm: number | null
-  arm_cm: number | null
-  thigh_cm: number | null
-  notes: string | null
-}
 
 const FIELDS = [
   ['weight_kg', 'Peso', 'kg', 20, 400],
@@ -36,15 +26,37 @@ const FIELDS = [
 
 type FieldKey = (typeof FIELDS)[number][0]
 
-export function MeasurementsPanel({ studentId, gymId, rows, canEdit }: { studentId: string; gymId: string; rows: Measurement[]; canEdit: boolean }) {
+/** `rows` come newest first. */
+export function MeasurementsPanel({
+  studentId,
+  gymId,
+  rows,
+  canEdit,
+  viewerId,
+  today,
+}: {
+  studentId: string
+  gymId: string
+  rows: Measurement[]
+  canEdit: boolean
+  viewerId: string
+  today: string
+}) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(today)
+  const [metric, setMetric] = useState<FieldKey>('weight_kg')
 
-  const latest = rows[0]
-  const previous = rows[1]
+  const charts = FIELDS.map(([key, label, unit]) => ({
+    key,
+    label,
+    unit,
+    // Calendar dates: placed at noon UTC so they never shift a day.
+    points: rows.flatMap((r) => (r[key] == null ? [] : [{ t: Date.parse(`${r.measured_on}T12:00:00Z`), value: Number(r[key]) }])).reverse(),
+  })).filter((c) => c.points.length > 0)
+  const charted = charts.find((c) => c.key === metric) ?? charts[0]
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
@@ -69,6 +81,16 @@ export function MeasurementsPanel({ studentId, gymId, rows, canEdit }: { student
     router.refresh()
   }
 
+  async function remove(row: Measurement) {
+    if (!window.confirm('¿Eliminar esta medición?')) return
+    setBusy(true)
+    const { error } = await createClient().from('body_measurements').delete().eq('id', row.id)
+    setBusy(false)
+    if (error) return toast.error('No se pudo eliminar la medición.')
+    toast.success('Medición eliminada')
+    router.refresh()
+  }
+
   return (
     <section aria-labelledby="meas-title" className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -76,36 +98,81 @@ export function MeasurementsPanel({ studentId, gymId, rows, canEdit }: { student
         {canEdit && <Button variant="outline" size="sm" onClick={() => setOpen(true)}>Nueva medición</Button>}
       </div>
 
-      {latest ? (
+      {rows.length > 0 ? (
         <>
           <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {FIELDS.map(([key, label, unit]) => {
-              const v = latest[key as FieldKey]
-              if (v == null) return null
-              const prev = previous?.[key as FieldKey]
-              const delta = prev != null ? Number(v) - Number(prev) : null
+              // Not every measurement includes every field: compare the last two that have it.
+              const [current, previous] = rows.filter((r) => r[key] != null)
+              if (!current) return null
+              const delta = previous ? Number(current[key]) - Number(previous[key]) : 0
               return (
                 <div key={key} className="flex flex-col gap-0.5 rounded-2xl border bg-card p-3">
                   <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
                   <dd className="font-mono text-xl font-bold tabular-nums">
-                    {Number(v)} <span className="text-sm font-normal text-muted-foreground">{unit}</span>
+                    {formatNumber(Number(current[key]))} <span className="text-sm font-normal text-muted-foreground">{unit}</span>
                   </dd>
-                  {delta != null && delta !== 0 && (
+                  {Math.abs(delta) >= 0.05 && (
                     <dd className="font-mono text-xs text-muted-foreground">
-                      {delta > 0 ? '+' : ''}
-                      {delta.toFixed(1)} vs. anterior
+                      {delta > 0 ? '+' : '−'}
+                      {formatNumber(Math.abs(delta))} vs. anterior
                     </dd>
                   )}
                 </div>
               )
             })}
           </dl>
-          <p className="text-xs text-muted-foreground">
-            Última medición: {formatLocalDate(latest.measured_on, { day: '2-digit', month: 'short', year: 'numeric' })} · {rows.length} registros
-          </p>
+
+          {charted ? (
+            <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
+              <MetricPicker label="Medida del gráfico" options={charts} value={charted.key} onChange={setMetric} />
+              <p className="text-sm">
+                <span className="font-semibold">{charted.label}</span>
+                <span className="text-muted-foreground"> · {changeText(charted.points, charted.unit) ?? 'La evolución se ve con la próxima medición'}</span>
+              </p>
+              <LineChart key={charted.key} points={charted.points} unit={charted.unit} label={charted.label} timeZone="UTC" />
+            </div>
+          ) : null}
+
+          <details className="text-sm">
+            <summary className="cursor-pointer rounded-md font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50">Ver todas las mediciones ({rows.length})</summary>
+            <div className="mt-3 max-h-72 overflow-auto rounded-2xl border bg-card px-4 py-2">
+              <table className="w-full text-left">
+                <thead className="text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="py-1.5 pr-3 font-semibold">Fecha</th>
+                    {charts.map((c) => (
+                      <th key={c.key} scope="col" className="py-1.5 pr-3 text-right font-semibold">{c.label}</th>
+                    ))}
+                    <th scope="col"><span className="sr-only">Acciones</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y tabular-nums">
+                  {rows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="whitespace-nowrap py-1.5 pr-3">
+                        {formatLocalDate(r.measured_on, { day: '2-digit', month: 'short', year: 'numeric' })}
+                        {r.notes ? <span className="block max-w-48 whitespace-normal text-xs text-muted-foreground">{r.notes}</span> : null}
+                      </td>
+                      {charts.map((c) => (
+                        <td key={c.key} className="py-1.5 pr-3 text-right">{r[c.key] == null ? '—' : formatNumber(Number(r[c.key]))}</td>
+                      ))}
+                      <td className="py-1.5 text-right">
+                        {canEdit && r.recorded_by === viewerId ? (
+                          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => remove(r)} aria-label={`Eliminar la medición del ${r.measured_on}`}>
+                            Eliminar
+                          </Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">Sin mediciones registradas.</p>
+        <p className="text-sm text-muted-foreground">Sin mediciones registradas. Cargá la primera para empezar a ver la evolución.</p>
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -114,7 +181,7 @@ export function MeasurementsPanel({ studentId, gymId, rows, canEdit }: { student
           <form id="measure" onSubmit={save} className="grid grid-cols-2 gap-3">
             <div className="col-span-2 flex flex-col gap-2">
               <Label htmlFor="m-date">Fecha</Label>
-              <Input id="m-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
+              <Input id="m-date" type="date" required max={today} value={date} onChange={(e) => setDate(e.target.value)} className="h-10" />
             </div>
             {FIELDS.map(([key, label, unit, min, max]) => (
               <div key={key} className="flex flex-col gap-2">

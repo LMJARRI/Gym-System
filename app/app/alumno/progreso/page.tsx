@@ -1,9 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireMember } from '@/lib/session'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, todayIn } from '@/lib/format'
+import type { ExerciseHistory } from '@/lib/progress'
 import { PageHeader, SectionTitle } from '@/components/page-header'
-import { MeasurementsPanel, type Measurement } from '@/components/measurements-panel'
+import { MEASUREMENT_COLUMNS, type Measurement } from '@/lib/measurements'
+import { MeasurementsPanel } from '@/components/measurements-panel'
+import { ExerciseProgress } from '@/components/progress/exercise-progress'
 
 export const metadata: Metadata = { title: 'Mi progreso' }
 
@@ -11,7 +14,7 @@ const STATUS: Record<string, string> = { in_progress: 'En curso', completed: 'Co
 
 export default async function ProgressPage() {
   const { supabase, gym, profile } = await requireMember(['student'])
-  const [{ data: workouts }, { data: measurements }] = await Promise.all([
+  const [{ data: workouts }, { data: measurements }, { data: exercises, error }] = await Promise.all([
     supabase
       .from('workouts')
       .select('id, routine_name, status, started_at, finished_at, workout_sets(completed)')
@@ -20,10 +23,12 @@ export default async function ProgressPage() {
       .limit(30),
     supabase
       .from('body_measurements')
-      .select('id, measured_on, weight_kg, height_cm, chest_cm, waist_cm, hip_cm, arm_cm, thigh_cm, notes')
+      .select(MEASUREMENT_COLUMNS)
       .eq('student_id', profile.id)
       .order('measured_on', { ascending: false })
-      .limit(30),
+      .order('created_at', { ascending: false })
+      .limit(400),
+    supabase.rpc('exercise_progress', { p_student: profile.id }),
   ])
 
   const completed = (workouts ?? []).filter((w) => w.status === 'completed').length
@@ -32,7 +37,13 @@ export default async function ProgressPage() {
     <div className="flex max-w-3xl flex-col gap-8">
       <PageHeader title="Mi progreso" description={`${completed} entrenamientos completados en los últimos registros.`} />
 
-      <MeasurementsPanel studentId={profile.id} gymId={gym.id} rows={(measurements ?? []) as Measurement[]} canEdit />
+      {error ? (
+        <p className="text-sm text-destructive">No se pudo cargar el progreso por ejercicio.</p>
+      ) : (
+        <ExerciseProgress exercises={(exercises ?? []) as ExerciseHistory[]} timeZone={gym.timezone} own />
+      )}
+
+      <MeasurementsPanel studentId={profile.id} gymId={gym.id} rows={(measurements ?? []) as unknown as Measurement[]} canEdit viewerId={profile.id} today={todayIn(gym.timezone)} />
 
       <section aria-labelledby="w-title" className="flex flex-col gap-3">
         <SectionTitle id="w-title">Entrenamientos</SectionTitle>

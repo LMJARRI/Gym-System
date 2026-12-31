@@ -8,7 +8,10 @@ import { formatLocalDate, todayIn } from '@/lib/format'
 import { SectionTitle } from '@/components/page-header'
 import { MemberOverview } from '@/components/students/member-overview'
 import { MemberAttendance, type AttendanceRow, type OverrideRow } from '@/components/students/member-attendance'
-import { MeasurementsPanel, type Measurement } from '@/components/measurements-panel'
+import { MEASUREMENT_COLUMNS, type Measurement } from '@/lib/measurements'
+import type { ExerciseHistory } from '@/lib/progress'
+import { MeasurementsPanel } from '@/components/measurements-panel'
+import { ExerciseProgress } from '@/components/progress/exercise-progress'
 import { Button } from '@/components/ui/button'
 
 export const metadata: Metadata = { title: 'Ficha del alumno' }
@@ -27,7 +30,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     .maybeSingle()
   if (!student) notFound()
 
-  const [membership, plans, payments, attendance, overrides, routines, measurements] = await Promise.all([
+  const [membership, plans, payments, attendance, overrides, routines, measurements, exercises] = await Promise.all([
     supabase.from('memberships').select(MEMBERSHIP_COLUMNS).eq('student_id', id).maybeSingle(),
     isOwner
       ? supabase.from('plans').select('id, name, description, price, duration_count, duration_unit, status, access_rules, notes').eq('gym_id', gym.id).eq('status', 'active').order('price')
@@ -45,12 +48,17 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
       ? supabase.from('access_overrides').select('id, valid_from, valid_until, reason, revoked_at, created_at').eq('student_id', id).order('created_at', { ascending: false }).limit(10)
       : Promise.resolve({ data: [] }),
     supabase.from('routines').select('id, name, status, version, starts_on, ends_on').eq('student_id', id).order('created_at', { ascending: false }),
-    supabase
-      .from('body_measurements')
-      .select('id, measured_on, weight_kg, height_cm, chest_cm, waist_cm, hip_cm, arm_cm, thigh_cm, notes')
-      .eq('student_id', id)
-      .order('measured_on', { ascending: false })
-      .limit(30),
+    // Body measurements are private to the student and their teachers: the database returns none to the owner.
+    isOwner
+      ? Promise.resolve({ data: [] })
+      : supabase
+          .from('body_measurements')
+          .select(MEASUREMENT_COLUMNS)
+          .eq('student_id', id)
+          .order('measured_on', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(400),
+    supabase.rpc('exercise_progress', { p_student: id }),
   ])
 
   return (
@@ -114,7 +122,18 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
         isOwner={isOwner}
       />
 
-      <MeasurementsPanel studentId={student.id} gymId={gym.id} rows={(measurements.data ?? []) as Measurement[]} canEdit />
+      <ExerciseProgress exercises={(exercises.data ?? []) as ExerciseHistory[]} timeZone={gym.timezone} own={false} />
+
+      {isOwner ? null : (
+        <MeasurementsPanel
+          studentId={student.id}
+          gymId={gym.id}
+          rows={(measurements.data ?? []) as unknown as Measurement[]}
+          canEdit
+          viewerId={me.id}
+          today={todayIn(gym.timezone)}
+        />
+      )}
     </div>
   )
 }
